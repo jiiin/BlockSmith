@@ -10,6 +10,6 @@
 #define BS_WEBSITE "https://jiiin.github.io/BlockSmith/"
 #define BS_GITHUB "https://github.com/" BS_REPO
 #define BS_ISSUES BS_GITHUB "/issues"
-// Where the Donate buttons go. TODO: put your own donation link here (and in docs/index.html).
-#define BS_DONATE_URL BS_WEBSITE "#support"
+// Where the Donate buttons go (also set in docs/index.html).
+#define BS_DONATE_URL "https://github.com/sponsors/jiiin"
 #define BS_COPYRIGHT "Copyright (C) 2026 Jin Fang"
