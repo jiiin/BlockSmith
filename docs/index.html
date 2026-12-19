@@ -246,7 +246,16 @@
     section { padding: 70px 0; }
     .lede { font-size: 18px; }
     nav .heart-btn span { display: none; }
+    nav .wrap { padding: 0 14px; gap: 8px; }
+    .brand { font-size: 17px; gap: 8px; min-width: 0; }
+    .brand .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    nav .btn { flex: none; }
+    nav .btn.small { padding: 9px 12px; gap: 7px; }
     .float-give { right: 14px; bottom: 14px; }
+  }
+  @media (max-width: 359px) {
+    nav .heart-btn { display: none; }
+    nav .dl { margin-left: auto; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 </style>
