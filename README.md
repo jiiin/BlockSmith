@@ -122,3 +122,9 @@ Pick a category from the drop-down at the top, or type in the search box to sear
 The **Threaded Rod** shape (and every bolt, screw and nut in the library) has a real helical thread.
 The pitch is stored in mm, so making a bolt longer keeps the thread correct; change it in the right panel under *Pitch*.
 Nuts and *Threaded hole* parts are cut 0.4 mm oversize so printed bolts and nuts screw together.
+
+## Privacy and code signing
+
+BlockSmith collects nothing. It only goes online to check for updates, and only if you agree when installing or on first start. See the [privacy policy](https://jiiin.github.io/BlockSmith/privacy.html).
+
+[Code signing policy](https://jiiin.github.io/BlockSmith/code-signing.html): free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).

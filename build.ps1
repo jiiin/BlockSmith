@@ -28,7 +28,11 @@ $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $cmake = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
 if (-not (Test-Path $cmake)) { $cmake = 'cmake' }
 
-& $cmake -S $src -B $bld -G "Visual Studio 17 2022" -A x64 "-DDEPS_DIR=$deps"
+# pick the CMake generator that matches the installed Visual Studio (2022 = 17, 2026 = 18)
+$vsMajor = (& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property catalog_productLineVersion)
+$gen = if ($vsMajor -eq '2022') { 'Visual Studio 17 2022' } elseif ($vsMajor) { "Visual Studio 18 $vsMajor" } else { 'Visual Studio 17 2022' }
+if (Test-Path (Join-Path $bld 'CMakeCache.txt')) { $gen = $null }  # keep the generator an existing build folder was made with
+if ($gen) { & $cmake -S $src -B $bld -G $gen -A x64 "-DDEPS_DIR=$deps" } else { & $cmake -S $src -B $bld "-DDEPS_DIR=$deps" }
 if ($LASTEXITCODE) { throw 'configure failed' }
 & $cmake --build $bld --config Release --parallel -- /nologo /v:m
 if ($LASTEXITCODE) { throw 'build failed' }

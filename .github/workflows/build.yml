@@ -1,0 +1,136 @@
+# Builds BlockSmith on GitHub, runs the self-test and, for a version tag (v1.2.3), code-signs the
+# files with SignPath and makes a draft GitHub release from them.
+#
+# Signing turns on once these exist (Settings > Secrets and variables > Actions):
+#   variable SIGNPATH_ORGANIZATION_ID, variable SIGNPATH_PROJECT_SLUG (e.g. BlockSmith),
+#   variable SIGNPATH_POLICY_SLUG (e.g. release-signing), secret SIGNPATH_API_TOKEN.
+# Until then the build still runs and the release gets unsigned files.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to create the draft release
+  actions: read     # SignPath reads the uploaded build files
+
+env:
+  WORK: C:\bsb      # short path: some library paths are long
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches src/version.h
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $v = (Select-String src/version.h -Pattern '#define BS_VERSION "([^"]+)"').Matches[0].Groups[1].Value
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} doesn't match version $v in src/version.h" }
+
+      - name: Cache third-party libraries
+        uses: actions/cache@v4
+        with:
+          path: C:\bsb\deps
+          key: deps-${{ hashFiles('build.ps1') }}
+
+      - name: Build
+        shell: pwsh
+        run: ./build.ps1 -Work $env:WORK
+
+      - name: Self-test
+        shell: pwsh
+        run: |
+          $t = "$env:RUNNER_TEMP\selftest"
+          New-Item -ItemType Directory $t | Out-Null
+          $env:BLOCKSMITH_NOUPDATE = '1'
+          $p = Start-Process dist\BlockSmith.exe -ArgumentList '--selftest', $t -Wait -PassThru
+          Get-Content "$t\selftest.txt" | Select-String 'FAIL|ALL'
+          if ($p.ExitCode -ne 0) { throw 'self-test failed' }
+
+      # ---------- signing (only once SignPath is set up) ----------
+      - name: Upload BlockSmith.exe for signing
+        id: app
+        if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-unsigned
+          path: dist/BlockSmith.exe
+
+      - name: Sign BlockSmith.exe
+        if: steps.app.outcome == 'success'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.app.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-app
+
+      - name: Rebuild the installer around the signed app
+        if: steps.app.outcome == 'success'
+        shell: pwsh
+        run: |
+          $signed = (Resolve-Path signed-app\BlockSmith.exe).Path
+          $cmake = 'cmake'
+          cmake -S . -B "$env:WORK\build" "-DBS_PAYLOAD_EXE=$signed"
+          Remove-Item -Recurse -Force "$env:WORK\build\BlockSmithSetup.dir" -ErrorAction SilentlyContinue
+          cmake --build "$env:WORK\build" --config Release --target BlockSmithSetup
+          Copy-Item $signed dist\BlockSmith.exe -Force
+          Copy-Item "$env:WORK\build\Release\BlockSmith-Setup.exe" dist\ -Force
+
+      - name: Upload the installer for signing
+        id: setup
+        if: steps.app.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-unsigned
+          path: dist/BlockSmith-Setup.exe
+
+      - name: Sign BlockSmith-Setup.exe
+        if: steps.setup.outcome == 'success'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-setup
+
+      - name: Use the signed installer
+        if: steps.setup.outcome == 'success'
+        shell: pwsh
+        run: Copy-Item signed-setup\BlockSmith-Setup.exe dist\ -Force
+
+      # ---------- results ----------
+      - name: Keep the build files
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlockSmith-${{ github.sha }}
+          path: |
+            dist/BlockSmith.exe
+            dist/BlockSmith-Setup.exe
+
+      - name: Make a draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $notes = (Get-Content .github/release-notes.md -Raw).Replace('{version}', $tag.TrimStart('v'))
+          Set-Content -Path "$env:RUNNER_TEMP\notes.md" -Value $notes -Encoding utf8
+          gh release create $tag dist/BlockSmith-Setup.exe dist/BlockSmith.exe --draft `
+            --title "BlockSmith 3D $($tag.TrimStart('v'))" --notes-file "$env:RUNNER_TEMP\notes.md"

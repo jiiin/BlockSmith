@@ -189,11 +189,54 @@ static void Launch(const std::wstring& exe) {
   ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
+// ---------------------------------------------------------------- update-check choice
+// Saved where the app keeps its preferences: %LOCALAPPDATA%\BlockSmith\prefs.json
+static void SaveUpdateChoice(bool on) {
+  std::wstring dir = KnownFolder(FOLDERID_LocalAppData) + L"\\BlockSmith";
+  CreateDirectoryW(dir.c_str(), nullptr);
+  std::wstring path = dir + L"\\prefs.json";
+  std::string text, val = on ? "true" : "false";
+  if (HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+      f != INVALID_HANDLE_VALUE) {
+    DWORD n = GetFileSize(f, nullptr), got = 0;
+    if (n != INVALID_FILE_SIZE && n < 65536) {
+      text.resize(n);
+      if (!ReadFile(f, &text[0], n, &got, nullptr)) text.clear();
+      text.resize(got);
+    }
+    CloseHandle(f);
+  }
+  size_t k = text.find("\"checkUpdates\":");
+  if (k != std::string::npos) {
+    size_t v = k + 15, e = text.find_first_of(",}", v);
+    text = text.substr(0, v) + val + (e == std::string::npos ? "}" : text.substr(e));
+  } else if (text.find('{') != std::string::npos && text.find('}') != std::string::npos) {
+    size_t b = text.find('{') + 1;
+    bool empty = text.find_first_not_of(" \r\n\t", b) == text.find('}', b);
+    text.insert(b, "\"checkUpdates\":" + val + (empty ? "" : ","));
+  } else {
+    text = "{\"checkUpdates\":" + val + "}";
+  }
+  std::wstring tmp = path + L".tmp";
+  HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (f == INVALID_HANDLE_VALUE) return;
+  DWORD w = 0;
+  WriteFile(f, text.data(), (DWORD)text.size(), &w, nullptr);
+  CloseHandle(f);
+  MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+}
+
+static HRESULT CALLBACK LinkCallback(HWND, UINT msg, WPARAM, LPARAM l, LONG_PTR) {
+  if (msg == TDN_HYPERLINK_CLICKED) ShellExecuteW(nullptr, L"open", (LPCWSTR)l, nullptr, nullptr, SW_SHOWNORMAL);
+  return S_OK;
+}
+
 // ---------------------------------------------------------------- install
 static int Install(bool silent) {
   std::wstring dir = InstallDir(), exe = dir + L"\\BlockSmith.exe";
   std::wstring have = GetStr(HKEY_CURRENT_USER, kUninstKey, L"DisplayVersion");
   BOOL desktop = have.empty() ? TRUE : Exists(DesktopLink());
+  int updates = -1;  // -1 = leave the user's earlier choice alone
   if (!silent) {
     std::wstring title = have.empty() ? std::wstring(L"Install BlockSmith 3D ") + kVersion
                          : have == kVersion ? std::wstring(L"Reinstall BlockSmith 3D ") + kVersion
@@ -203,7 +246,34 @@ static int Install(bool silent) {
                         L"Folder: " + dir;
     TASKDIALOG_BUTTON b[] = {{IDOK, have.empty() ? L"Install" : have == kVersion ? L"Reinstall" : L"Update"},
                              {IDCANCEL, L"Cancel"}};
-    if (Ask(title.c_str(), text.c_str(), b, 2, IDOK, L"Put a shortcut on the desktop", &desktop) != IDOK) return 1;
+    TASKDIALOG_BUTTON radios[] = {{101, L"Check for updates automatically"}, {102, L"Don't check for updates"}};
+    TASKDIALOGCONFIG c = {sizeof c};
+    c.hInstance = GetModuleHandleW(nullptr);
+    c.pszWindowTitle = L"BlockSmith 3D Setup";
+    c.dwFlags = TDF_POSITION_RELATIVE_TO_WINDOW | TDF_USE_HICON_MAIN | TDF_ENABLE_HYPERLINKS |
+                (desktop ? TDF_VERIFICATION_FLAG_CHECKED : 0);
+    HICON big = nullptr;
+    LoadIconWithScaleDown(c.hInstance, L"APPICON", GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), &big);
+    c.hMainIcon = big;
+    c.pszMainInstruction = title.c_str();
+    c.pszContent = text.c_str();
+    c.pButtons = b;
+    c.cButtons = 2;
+    c.nDefaultButton = IDOK;
+    c.pRadioButtons = radios;
+    c.cRadioButtons = 2;
+    c.nDefaultRadioButton = 101;
+    c.pszVerificationText = L"Put a shortcut on the desktop";
+    c.pszFooterIcon = TD_INFORMATION_ICON;
+    c.pszFooter = L"Update checks only ask GitHub whether a newer version is out; nothing about you or your designs "
+                  L"is sent. You can change this later under Help. "
+                  L"<a href=\"" WIDEN(BS_WEBSITE) L"privacy.html\">Privacy policy</a>";
+    c.pfCallback = LinkCallback;
+    int pressed = 0, radio = 101;
+    TaskDialogIndirect(&c, &pressed, &radio, &desktop);
+    if (big) DestroyIcon(big);
+    if (pressed != IDOK) return 1;
+    updates = radio == 101 ? 1 : 0;
   }
   while (AppInUse(exe)) {
     if (silent) return 2;
@@ -217,6 +287,7 @@ static int Install(bool silent) {
     if (!silent) Error(err);
     return 3;
   }
+  if (updates >= 0) SaveUpdateChoice(updates == 1);
   if (!silent) {
     TASKDIALOG_BUTTON b[] = {{IDOK, L"Open BlockSmith"}, {IDCANCEL, L"Close"}};
     std::wstring text = L"You'll find it in the Start menu. To remove it later, use Settings > Apps.\n\n"

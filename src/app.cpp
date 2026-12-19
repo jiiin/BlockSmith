@@ -267,7 +267,9 @@ static std::wstring AutosavePath() {
 }
 
 // App-wide preferences (not stored in design files): %LOCALAPPDATA%\BlockSmith\prefs.json
-static bool prefCheckUpdates = true;
+static bool prefCheckUpdates = false;  // off until the user agrees (installer or first start)
+static bool prefUpdatesAsked = false;   // has the user been asked?
+static bool askUpdates = false;         // show the question this run
 static std::string prefSkipVersion;
 static std::wstring PrefsPath() {
   std::wstring ap = AutosavePath();
@@ -278,7 +280,8 @@ static void LoadPrefs() {
   std::string data;
   Json j;
   if (!ReadFileBytes(PrefsPath(), data) || !Json::parse(data, j)) return;
-  prefCheckUpdates = j.boolean("checkUpdates", true);
+  prefUpdatesAsked = j.has("checkUpdates");
+  prefCheckUpdates = j.boolean("checkUpdates", false);
   prefSkipVersion = j.str("skipVersion", "");
 }
 static void SavePrefs() {
@@ -1079,7 +1082,12 @@ static void MenuBar() {
     if (ImGui::MenuItem("Show tutorial")) StartTutorial();
     ImGui::Separator();
     if (ImGui::MenuItem("Check for updates...")) CheckForUpdatesNow();
-    if (ImGui::MenuItem("Check for updates automatically", nullptr, &prefCheckUpdates)) SavePrefs();
+    if (ImGui::MenuItem("Check for updates automatically", nullptr, &prefCheckUpdates)) {
+      prefUpdatesAsked = true;
+      SavePrefs();
+      if (prefCheckUpdates) UpdateCheck();
+    }
+    if (ImGui::MenuItem("Privacy")) OpenUrl(BS_WEBSITE "privacy.html");
     ImGui::Separator();
     if (ImGui::MenuItem("Donate to support BlockSmith")) OpenUrl(BS_DONATE_URL);
     if (ImGui::MenuItem("BlockSmith website")) OpenUrl(BS_WEBSITE);
@@ -3750,6 +3758,40 @@ static void ViewButtons() {
 
 // ------------------------------------------------------------------ updates and About
 static void UpdateUi() {
+  if (askUpdates) {
+    ImGui::OpenPopup("Updates");
+    askUpdates = false;
+  }
+  ImGui::SetNextWindowSize({440 * gS, 0});
+  ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
+  if (ImGui::BeginPopupModal("Updates", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings)) {
+    if (fontBold) ImGui::PushFont(fontBold);
+    ImGui::TextUnformatted("Check for updates automatically?");
+    if (fontBold) ImGui::PopFont();
+    ImGui::Spacing();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextUnformatted("When BlockSmith starts, it can ask GitHub whether a newer version is out, and show an "
+                           "Update button if there is. Only that question is sent: nothing about you or your designs.");
+    ImGui::PopTextWrapPos();
+    ImGui::TextDisabled("You can change this any time under Help.");
+    if (ImGui::TextLink("Privacy policy")) OpenUrl(BS_WEBSITE "privacy.html");
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(24, 120, 220, 255));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(40, 140, 240, 255));
+    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 255, 255, 255));
+    bool yes = ImGui::Button("Yes, check for updates", {200 * gS, 0});
+    ImGui::PopStyleColor(3);
+    ImGui::SameLine();
+    bool no = ImGui::Button("No thanks", {110 * gS, 0});
+    if (yes || no) {
+      prefCheckUpdates = yes;
+      prefUpdatesAsked = true;
+      SavePrefs();
+      if (yes) UpdateCheck();
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+  }
   UpdState st = UpdateGetState();
   static UpdState last = UpdState::Idle;
   if (st != last) {
@@ -4163,7 +4205,10 @@ void AppInit(HWND hwnd, float dpi, const std::wstring& openPath) {
   SetView(-1.15f, 0.62f);
   LoadPrefs();
   UpdateInit(hwnd);
-  if (prefCheckUpdates && !_wgetenv(L"BLOCKSMITH_NOUPDATE")) UpdateCheck();
+  if (!_wgetenv(L"BLOCKSMITH_NOUPDATE")) {
+    if (!prefUpdatesAsked) askUpdates = true;  // asked once; nothing is sent until the user agrees
+    else if (prefCheckUpdates) UpdateCheck();
+  }
   std::wstring tm = TutorialMarker();
   if (!tm.empty() && GetFileAttributesW(tm.c_str()) == INVALID_FILE_ATTRIBUTES) StartTutorial();
   if (const wchar_t* ts = _wgetenv(L"BLOCKSMITH_TUTSTEP")) StartTutorial(), tutStep = std::clamp(_wtoi(ts), 0, 6);  // testing

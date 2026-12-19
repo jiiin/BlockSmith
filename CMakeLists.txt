@@ -46,8 +46,14 @@ if(MSVC)
 endif()
 
 # ---- Installer: one exe that carries BlockSmith.exe and installs / updates / uninstalls it ----
-# (Release only: the payload is the Release build of BlockSmith.exe)
-set(BS_APP_EXE "${CMAKE_BINARY_DIR}/Release/BlockSmith.exe")
+# The payload is the Release build of BlockSmith.exe, or BS_PAYLOAD_EXE if given (the CI build
+# passes the code-signed copy here, so the app inside the installer is signed too).
+set(BS_PAYLOAD_EXE "" CACHE FILEPATH "BlockSmith.exe to pack into the installer (default: this build's)")
+if(BS_PAYLOAD_EXE)
+  file(TO_CMAKE_PATH "${BS_PAYLOAD_EXE}" BS_APP_EXE)
+else()
+  set(BS_APP_EXE "${CMAKE_BINARY_DIR}/Release/BlockSmith.exe")
+endif()
 file(WRITE "${CMAKE_BINARY_DIR}/payload.rc"
 "PAYLOAD_APP RCDATA \"${BS_APP_EXE}\"
 PAYLOAD_LICENSE RCDATA \"${CMAKE_SOURCE_DIR}/LICENSE\"
@@ -55,7 +61,9 @@ PAYLOAD_NOTICES RCDATA \"${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.txt\"
 ")
 add_executable(BlockSmithSetup WIN32 src/setup/setup.cpp src/setup/setup.rc "${CMAKE_BINARY_DIR}/payload.rc")
 set_source_files_properties("${CMAKE_BINARY_DIR}/payload.rc" PROPERTIES OBJECT_DEPENDS "${BS_APP_EXE}")
-add_dependencies(BlockSmithSetup BlockSmith)
+if(NOT BS_PAYLOAD_EXE)
+  add_dependencies(BlockSmithSetup BlockSmith)
+endif()
 target_link_libraries(BlockSmithSetup PRIVATE comctl32 shell32 ole32 advapi32)
 target_compile_definitions(BlockSmithSetup PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 set_target_properties(BlockSmithSetup PROPERTIES OUTPUT_NAME "BlockSmith-Setup")
