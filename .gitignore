@@ -1,0 +1,18 @@
+# build output
+/dist/
+/release/
+/build/
+/out/
+*.obj
+*.pdb
+*.ilk
+*.map
+# editors
+.vs/
+.vscode/
+*.user
+# python
+__pycache__/
+
+# local tool settings
+.claude/
