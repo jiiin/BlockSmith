@@ -1,7 +1,8 @@
 # BlockSmith 3D
 
-A small, fast, native Windows app for designing 3D prints. Build models from
-simple shapes, cut holes, and export STL for your slicer.
+Free, beginner-friendly 3D design and CAD software for 3D printing. A small, fast,
+native Windows app: build models from simple shapes, cut holes, set exact sizes in
+millimetres, and export STL for your slicer.
 
 **[Download for Windows](https://github.com/jiiin/BlockSmith/releases/latest/download/BlockSmith-Setup.exe)** ·
 [Website](https://jiiin.github.io/BlockSmith/) · [Report a problem](https://github.com/jiiin/BlockSmith/issues)
@@ -12,7 +13,8 @@ BlockSmith is free and open source (GPL-3.0). The installer is about 2 MB, insta
 for your Windows account only (no administrator rights), and keeps itself up to
 date: when a new release is out, an **Update** button appears in the toolbar.
 It uses no CPU or GPU while idle and works fully offline; the only network
-request is the update check to GitHub, which you can turn off under **Help**.
+request is the update check to GitHub, which runs only if you agree to it and can
+be changed under **Help**.
 
 If BlockSmith is useful to you, please consider a donation (**Help > Donate**, or
 the heart button in the toolbar).
